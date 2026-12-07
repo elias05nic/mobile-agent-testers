@@ -90,6 +90,7 @@ jobs:
           import json, os
           data = json.load(open("evidence/devices.json"))
           devices = [(r, d) for r, ds in data["devices"].items() for d in ds if d.get("isAvailable") and d["name"].startswith("iPhone")]
+          devices.sort(key=lambda item: tuple(int(n) for n in item[0].split('iOS-')[-1].split('-') if n.isdigit()), reverse=True)
           if not devices:
               raise SystemExit("No available iPhone simulator")
           runtime, device = devices[(int(os.environ["PHONE"]) - 1) % len(devices)]
