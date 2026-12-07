@@ -6,6 +6,10 @@ on:
         description: Ejecutar los veinte dispositivos
         type: boolean
         default: false
+      push:
+        description: Aviso QA Android coordinado desde el servidor
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -32,6 +36,7 @@ jobs:
       - name: Probar paquetes en Android
         env:
           QA_ACCOUNTS: ${{ secrets.QA_ACCOUNTS }}
+          QA_PUSH: ${{ inputs.push }}
           QA_PLATFORM: android
           PHONE: ${{ matrix.phone }}
         uses: reactivecircus/android-emulator-runner@v2
@@ -50,6 +55,7 @@ jobs:
           path: evidence/
           retention-days: 3
   iphone:
+    if: ${{ !inputs.push }}
     name: iPhone ${{ matrix.phone }}
     runs-on: macos-26
     timeout-minutes: 35
