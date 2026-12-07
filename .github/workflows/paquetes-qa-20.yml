@@ -41,12 +41,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: |
-            adb shell 'echo "chrome --no-first-run --disable-fre --no-default-browser-check" > /data/local/tmp/chrome-command-line'
-            adb shell am force-stop com.android.chrome
-            adb shell am start -n com.android.chrome/com.google.android.apps.chrome.Main -d https://tuanichat.com/
-            sleep 8
-            node scripts/mobile-packages-qa.mjs
+          script: node scripts/mobile-packages-qa.mjs
       - name: Guardar evidencia Android
         if: always()
         uses: actions/upload-artifact@v4
@@ -56,7 +51,7 @@ jobs:
           retention-days: 3
   iphone:
     name: iPhone ${{ matrix.phone }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -81,7 +76,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           data = json.load(open("evidence/devices.json"))
-          devices = [(runtime, d) for runtime, ds in data["devices"].items() for d in ds if d.get("isAvailable") and d["name"].startswith("iPhone")]
+          devices = [(r, d) for r, ds in data["devices"].items() for d in ds if d.get("isAvailable") and d["name"].startswith("iPhone")]
           if not devices:
               raise SystemExit("No available iPhone simulator")
           runtime, device = devices[(int(os.environ["PHONE"]) - 1) % len(devices)]
