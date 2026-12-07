@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 const base='https://tuanichat.com',p=process.env.QA_PLATFORM,out='evidence',results=[];
 fs.mkdirSync(out,{recursive:true});
-let ctx,page,device,sid;
+let ctx,page,device,sid,browser;
 async function wd(method,path,body){const r=await fetch('http://127.0.0.1:4723'+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const j=await r.json();if(!r.ok||j.value?.error){const detail=path==='/session'?String(j.value?.message||'').slice(0,1000):String(j.value?.error||'');if(path==='/session')fs.writeFileSync(out+'/safari-session-error.json',JSON.stringify({error:j.value?.error,message:detail},null,2));throw Error('Safari command failed: '+path.split('/').pop()+' '+detail);}return j.value;}
 async function js(script,arg=null){if(p==='android')return page.evaluate(new Function('arg',script),arg);return wd('POST','/session/'+sid+'/execute/async',{script:"var done=arguments[arguments.length-1];try{Promise.resolve(new Function('arg',arguments[0])(arguments[1])).then(done,e=>done({qaError:String(e)}));}catch(e){done({qaError:String(e)});}",args:[script,arg]});}
 async function go(url){if(p==='android')await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});else await wd('POST','/session/'+sid+'/url',{url});}
@@ -16,7 +16,17 @@ try{
   const {_android}=await import('playwright');
   execFileSync('adb',['shell','am','set-debug-app','--persistent','com.android.chrome']);
   [device]=await _android.devices({omitDriverInstall:true});if(!device)throw Error('Android unavailable');
-  ctx=await device.launchBrowser({args:['--no-first-run','--disable-fre']});await wait(2500);page=ctx.pages().find(t=>!t.isClosed());if(!page)page=await ctx.waitForEvent('page',{timeout:10000}).catch(()=>null);if(!page)page=await ctx.newPage();
+  if(process.env.QA_PUSH==='true'){
+   const {chromium}=await import('playwright');
+   execFileSync('adb',['shell','pm','grant','com.android.chrome','android.permission.POST_NOTIFICATIONS']);
+   await device.shell('am force-stop com.android.chrome');
+   await device.shell('echo _ --no-first-run --disable-fre --no-default-browser-check --remote-debugging-socket-name=chrome_devtools_remote > /data/local/tmp/chrome-command-line');
+   await device.shell('am start -a android.intent.action.VIEW -d about:blank com.android.chrome');
+   execFileSync('adb',['forward','tcp:9222','localabstract:chrome_devtools_remote']);
+   for(let attempt=0;attempt<40;attempt++){try{const r=await fetch('http://127.0.0.1:9222/json/version');if(r.ok)break;}catch{}await wait(500);}
+   browser=await chromium.connectOverCDP('http://127.0.0.1:9222',{timeout:30000});ctx=browser.contexts()[0];
+  }else{ctx=await device.launchBrowser({args:['--no-first-run','--disable-fre']});}
+  await wait(2500);page=ctx.pages().find(t=>!t.isClosed());if(!page)page=await ctx.waitForEvent('page',{timeout:10000}).catch(()=>null);if(!page)page=await ctx.newPage();
  }else{
   const v=await wd('POST','/session',{capabilities:{alwaysMatch:{platformName:'iOS',browserName:'Safari','appium:automationName':'XCUITest','appium:udid':process.env.SIM_UDID,'appium:safariInitialUrl':base,'appium:newCommandTimeout':180}}});sid=v.sessionId;if(!sid)throw Error('Safari session unavailable');
  }
@@ -66,4 +76,4 @@ try{
  }
  fs.writeFileSync(out+'/scope.txt','Cuentas QA y navegadores de emulador/simulador. Solo lectura. No crea pedidos ni acepta entregas. No verifica push con app cerrada.');
 }catch(e){console.error('QA FAILED: '+e.message);results.push({name:'suite',pass:false,error:e.message});try{if(page||sid)await snap('failure');}catch{}process.exitCode=1;
-}finally{fs.writeFileSync(out+'/results.json',JSON.stringify({platform:p,slot:process.env.PHONE,tests:results},null,2));if(sid)try{await wd('DELETE','/session/'+sid);}catch{}if(ctx)await ctx.close();if(device)await device.close();}
+}finally{fs.writeFileSync(out+'/results.json',JSON.stringify({platform:p,slot:process.env.PHONE,tests:results},null,2));if(sid)try{await wd('DELETE','/session/'+sid);}catch{}if(browser)await browser.close();else if(ctx)await ctx.close();if(device)await device.close();}
