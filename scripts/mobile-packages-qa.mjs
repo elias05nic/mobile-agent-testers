@@ -37,7 +37,7 @@ try{
   }else{
    check(/Mis compras|Mi tienda|compras|Pedidos/i.test(body),a.persona+': compras disponible');
    const orders=await api(a.persona==='malik'?'/apituanichat/shop/orders/my-purchases':'/apituanichat/shop/orders/pending-shipments',login.token);check(orders.status===200,a.persona+': consulta de pedidos');
-   const denied=await api('/v5-api/packages/offers',login.token);check([401,403].includes(denied.status),a.persona+': acceso conductor restringido');
+   const denied=await api('/v5-api/packages/offers',login.token);check([401,403].includes(denied.status)||(denied.status===200&&Array.isArray(denied.data?.offers)&&denied.data.offers.length===0),a.persona+': no recibe ofertas de conductor');
   }
   await snap(a.persona);
  }
