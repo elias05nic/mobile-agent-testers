@@ -63,7 +63,7 @@ jobs:
   iphone:
     if: ${{ !inputs.push && inputs.platform != 'android' }}
     name: iPhone ${{ matrix.phone }}
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -75,6 +75,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Seleccionar Xcode compatible
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
       - name: Instalar automatizacion Safari
         run: |
           npm install -g appium@3
