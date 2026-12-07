@@ -13,9 +13,9 @@ async function wd(method,path,body){
   const timer=setTimeout(()=>req.destroy(Object.assign(new Error('Safari request timeout'),{code:'QA_WD_TIMEOUT'})),path==='/session'?600000:90000);
   req.on('error',e=>{clearTimeout(timer);reject(e);});req.end(wire);
  });
- const j=JSON.parse(r.text);if(!r.ok||j.value?.error){const detail=path==='/session'?String(j.value?.message||'').slice(0,1000):String(j.value?.error||'');if(path==='/session')fs.writeFileSync(out+'/safari-session-error.json',JSON.stringify({error:j.value?.error,message:detail},null,2));throw Error('Safari command failed: '+path.split('/').pop()+' '+detail);}return j.value;
+  const j=JSON.parse(r.text);if(!r.ok||j.value?.error){let detail=String(j.value?.message||j.value?.error||'');for(const account of JSON.parse(process.env.QA_ACCOUNTS||'[]'))for(const key of ['email','password'])if(account[key])detail=detail.split(account[key]).join('[redacted]');detail=detail.replace(/eyJ[A-Za-z0-9._-]+|[A-Za-z0-9_-]{80,}/g,'[redacted]').slice(0,1200);fs.writeFileSync(out+'/safari-command-error.json',JSON.stringify({command:path.split('/').pop(),error:j.value?.error,message:detail},null,2));throw Error('Safari command failed: '+path.split('/').pop()+' '+String(j.value?.error||''));}return j.value;
 }
-async function js(script,arg=null){if(p==='android')return page.evaluate(new Function('arg',script),arg);return wd('POST','/session/'+sid+'/execute/async',{script:"var done=arguments[arguments.length-1];try{Promise.resolve(new Function('arg',arguments[0])(arguments[1])).then(done,e=>done({qaError:String(e)}));}catch(e){done({qaError:String(e)});}",args:[script,arg]});}
+async function js(script,arg=null){if(p==='android')return page.evaluate(new Function('arg',script),arg);return wd('POST','/session/'+sid+'/execute/async',{script:"var arg=arguments[0],done=arguments[arguments.length-1];try{Promise.resolve((function(arg){"+script+"\n})(arg)).then(done,e=>done({qaError:String(e)}));}catch(e){done({qaError:String(e)});}",args:[arg]});}
 async function go(url){if(p==='android')await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});else await wd('POST','/session/'+sid+'/url',{url});}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function check(ok,name){results.push({name,pass:!!ok});console.log((ok?'PASS ':'FAIL ')+name);if(!ok)throw Error(name);}
