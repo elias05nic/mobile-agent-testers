@@ -77,13 +77,13 @@ jobs:
           node-version: 22
       - name: Seleccionar Xcode compatible
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           xcodebuild -version
           python3 -c 'import subprocess; subprocess.run(["xcrun","--sdk","iphonesimulator","--show-sdk-version"],timeout=120,check=True)'
       - name: Instalar automatizacion Safari
         run: |
           npm install -g appium@3
-          appium driver install xcuitest@12.22.8
+          appium driver install xcuitest@10.23.2
           sudo /usr/bin/safaridriver --enable
       - name: Elegir iPhone disponible
         env:
@@ -94,7 +94,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           data = json.load(open("evidence/devices.json"))
-          devices = [(r, d) for r, ds in data["devices"].items() for d in ds if d.get("isAvailable") and d["name"].startswith("iPhone")]
+          devices = [(r, d) for r, ds in data["devices"].items() for d in ds if r.endswith("iOS-18-5") and d.get("isAvailable") and d["name"].startswith("iPhone")]
           devices.sort(key=lambda item: tuple(int(n) for n in item[0].split('iOS-')[-1].split('-') if n.isdigit()), reverse=True)
           if not devices:
               raise SystemExit("No available iPhone simulator")
