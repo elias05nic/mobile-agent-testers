@@ -155,8 +155,9 @@ jobs:
           name: iphone-${{ matrix.phone }}
           path: evidence/
           retention-days: 3
-      - name: Apagar simulador
+      - name: Cerrar controlador
         if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: |
           if [ -n "$QA_APPIUM_PID" ]; then kill "$QA_APPIUM_PID" 2>/dev/null || true; fi
-          if [ -n "$SIM_UDID" ]; then python3 -c 'import subprocess, os; subprocess.run(["xcrun","simctl","shutdown",os.environ["SIM_UDID"]],timeout=60)' || true; fi
