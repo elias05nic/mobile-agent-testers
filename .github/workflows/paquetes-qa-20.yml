@@ -82,9 +82,8 @@ jobs:
           python3 -c 'import subprocess; subprocess.run(["xcrun","--sdk","iphonesimulator","--show-sdk-version"],timeout=120,check=True)'
       - name: Instalar automatizacion Safari
         run: |
-          npm install -g appium@3
+          npm install -g appium@3.9.1
           appium driver install xcuitest@10.23.2
-          sudo /usr/bin/safaridriver --enable
       - name: Elegir iPhone disponible
         env:
           PHONE: ${{ matrix.phone }}
@@ -104,25 +103,38 @@ jobs:
           with open("evidence/device.json", "w") as f:
               json.dump({"slot": os.environ["PHONE"], "runtime": runtime, "device": device}, f, indent=2)
           PY
+      - name: Compilar controlador iPhone
+        timeout-minutes: 12
+        env:
+          PHONE: ${{ matrix.phone }}
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project "$HOME/.appium/node_modules/appium-xcuitest-driver/node_modules/appium-webdriveragent/WebDriverAgent.xcodeproj" -scheme WebDriverAgentRunner -configuration Debug -sdk iphonesimulator -destination "id=$SIM_UDID" -derivedDataPath "/tmp/wda-qa-$PHONE" IPHONEOS_DEPLOYMENT_TARGET=18.5 ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES GCC_TREAT_WARNINGS_AS_ERRORS=0 COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee evidence/wda-build.log
+      - name: Iniciar controlador iPhone
+        timeout-minutes: 4
+        run: |
+          nohup appium --address 127.0.0.1 --port 4723 --log-level info > /tmp/appium-qa.log 2>&1 &
+          QA_APPIUM_PID=$!
+          echo "QA_APPIUM_PID=$QA_APPIUM_PID" >> "$GITHUB_ENV"
+          QA_APPIUM_READY=false
+          QA_APPIUM_DEADLINE=$((SECONDS + 180))
+          while [ "$SECONDS" -lt "$QA_APPIUM_DEADLINE" ]; do
+            if curl --connect-timeout 1 --max-time 3 -fsS http://127.0.0.1:4723/status > /dev/null 2>&1; then QA_APPIUM_READY=true; break; fi
+            if ! kill -0 "$QA_APPIUM_PID" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          if [ "$QA_APPIUM_READY" != true ]; then cp /tmp/appium-qa.log evidence/appium-startup.log; cat evidence/appium-startup.log; exit 1; fi
+          echo "Appium ready before simulator boot"
       - name: Probar paquetes en Safari
         env:
           QA_ACCOUNTS: ${{ secrets.QA_ACCOUNTS }}
           QA_PLATFORM: iphone
           PHONE: ${{ matrix.phone }}
         run: |
-          xcrun simctl boot "$SIM_UDID"
+          python3 -c 'import subprocess, os; subprocess.run(["xcrun","simctl","boot",os.environ["SIM_UDID"]],timeout=120)'
           python3 -c 'import subprocess, os; f=open("evidence/boot.log","w"); subprocess.run(["xcrun","simctl","bootstatus",os.environ["SIM_UDID"],"-b"],stdout=f,stderr=subprocess.STDOUT,timeout=600,check=True)'
           echo "iOS simulator boot completed"
-          appium --address 127.0.0.1 --port 4723 --log-level info > /tmp/appium-qa.log 2>&1 &
-          APPIUM_PID=$!
-          APPIUM_READY=false
-          for i in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:4723/status > /dev/null 2>&1; then APPIUM_READY=true; break; fi
-            if ! kill -0 "$APPIUM_PID" 2>/dev/null; then break; fi
-            sleep 2
-          done
-          if [ "$APPIUM_READY" != true ]; then cp /tmp/appium-qa.log evidence/appium-startup.log; cat evidence/appium-startup.log; exit 1; fi
-          echo "Appium ready for QA session"
+          if ! curl --connect-timeout 1 --max-time 5 -fsS http://127.0.0.1:4723/status > /dev/null; then cp /tmp/appium-qa.log evidence/appium-startup.log; cat evidence/appium-startup.log; exit 1; fi
           node scripts/mobile-packages-qa.mjs
       - name: Guardar evidencia iPhone
         if: always()
@@ -134,4 +146,5 @@ jobs:
       - name: Apagar simulador
         if: always()
         run: |
-          if [ -n "$SIM_UDID" ]; then xcrun simctl shutdown "$SIM_UDID" || true; fi
+          if [ -n "$QA_APPIUM_PID" ]; then kill "$QA_APPIUM_PID" 2>/dev/null || true; fi
+          if [ -n "$SIM_UDID" ]; then python3 -c 'import subprocess, os; subprocess.run(["xcrun","simctl","shutdown",os.environ["SIM_UDID"]],timeout=60)' || true; fi
