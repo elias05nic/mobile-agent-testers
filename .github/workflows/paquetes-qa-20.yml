@@ -76,7 +76,10 @@ jobs:
         with:
           node-version: 22
       - name: Seleccionar Xcode compatible
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          python3 -c 'import subprocess; subprocess.run(["xcrun","--sdk","iphonesimulator","--show-sdk-version"],timeout=120,check=True)'
       - name: Instalar automatizacion Safari
         run: |
           npm install -g appium@3
