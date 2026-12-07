@@ -110,10 +110,6 @@ jobs:
           xcrun simctl boot "$SIM_UDID"
           python3 -c 'import subprocess, os; f=open("evidence/boot.log","w"); subprocess.run(["xcrun","simctl","bootstatus",os.environ["SIM_UDID"],"-b"],stdout=f,stderr=subprocess.STDOUT,timeout=600,check=True)'
           echo "iOS simulator boot completed"
-          open -a Simulator --args -CurrentDeviceUDID "$SIM_UDID"
-          xcrun simctl launch "$SIM_UDID" com.apple.mobilesafari
-          xcrun simctl openurl "$SIM_UDID" https://tuanichat.com/
-          xcrun simctl io "$SIM_UDID" screenshot evidence/safari-before-session.png
           appium --address 127.0.0.1 --port 4723 --log-level error > /tmp/appium-qa.log 2>&1 &
           APPIUM_PID=$!
           APPIUM_READY=false
