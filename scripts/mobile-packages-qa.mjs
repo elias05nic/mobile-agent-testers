@@ -41,6 +41,23 @@ try{
    const denied=await api('/v5-api/packages/offers',login.token);check([401,403].includes(denied.status)||(denied.status===200&&Array.isArray(denied.data?.offers)&&denied.data.offers.length===0),a.persona+': no recibe ofertas de conductor');
   }
   await snap(a.persona);
+  if(p==='android'&&a.persona==='conductor'&&process.env.QA_PUSH==='true'){
+   execFileSync('adb',['shell','pm','grant','com.android.chrome','android.permission.POST_NOTIFICATIONS']);
+   await ctx.grantPermissions(['notifications'],{origin:base});
+   let notice;for(const f of page.frames()){const n=f.locator('aside[aria-label="Paquetes para entregar"]');if(await n.isVisible()){notice=n;break;}}
+   check(!!notice,'Conductor: panel de paquetes disponible');
+   const toggle=notice.getByRole('button',{name:/^Paquetes/});if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
+   await notice.getByRole('button',{name:'Activar avisos de paquetes',exact:true}).click();
+   await notice.getByText('Avisos del dispositivo registrados.',{exact:true}).waitFor({timeout:45000});
+   check(true,'Conductor: notificaciones registradas');await snap('push-registered');
+   for(const tab of ctx.pages())await tab.close();
+   execFileSync('adb',['shell','input','keyevent','3']);
+   console.log('READY_FOR_QA_PUSH: Tuanichat cerrado; enviar un unico aviso sintetico');
+   let received=false;for(let i=0;i<100;i++){const d=execFileSync('adb',['shell','dumpsys','notification','--noredact'],{encoding:'utf8',maxBuffer:8*1024*1024});if(d.includes('Prueba QA')&&d.includes('Paquetes')){received=true;break;}await wait(2000);}
+   check(received,'Android: aviso QA recibido con Tuanichat cerrado');
+   execFileSync('adb',['shell','cmd','statusbar','expand-notifications']);await wait(1000);await device.screenshot({path:out+'/push-received.png'});
+  }
+
  }
  fs.writeFileSync(out+'/scope.txt','Cuentas QA y navegadores de emulador/simulador. Solo lectura. No crea pedidos ni acepta entregas. No verifica push con app cerrada.');
 }catch(e){console.error('QA FAILED: '+e.message);results.push({name:'suite',pass:false,error:e.message});try{if(page||sid)await snap('failure');}catch{}process.exitCode=1;
