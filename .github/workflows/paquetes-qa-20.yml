@@ -1,1 +1,117 @@
-
+name: Paquetes QA 20
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Ejecutar los veinte dispositivos
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  android:
+    name: Android ${{ matrix.phone }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        phone: ${{ fromJSON(inputs.full && '[1,2,3,4,5,6,7,8,9,10]' || '[1]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Probar paquetes en Android
+        env:
+          QA_ACCOUNTS: ${{ secrets.QA_ACCOUNTS }}
+          QA_PLATFORM: android
+          PHONE: ${{ matrix.phone }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb shell 'echo "chrome --no-first-run --disable-fre --no-default-browser-check" > /data/local/tmp/chrome-command-line'
+            adb shell am force-stop com.android.chrome
+            adb shell am start -n com.android.chrome/com.google.android.apps.chrome.Main -d https://tuanichat.com/
+            sleep 8
+            node scripts/mobile-packages-qa.mjs
+      - name: Guardar evidencia Android
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.phone }}
+          path: evidence/
+          retention-days: 3
+  iphone:
+    name: iPhone ${{ matrix.phone }}
+    runs-on: macos-15
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        phone: ${{ fromJSON(inputs.full && '[1,2,3,4,5,6,7,8,9,10]' || '[1]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar automatizacion Safari
+        run: |
+          npm install -g appium@3
+          appium driver install xcuitest
+      - name: Elegir iPhone disponible
+        env:
+          PHONE: ${{ matrix.phone }}
+        run: |
+          mkdir -p evidence
+          xcrun simctl list devices available -j > evidence/devices.json
+          python3 - <<'PY'
+          import json, os
+          data = json.load(open("evidence/devices.json"))
+          devices = [(runtime, d) for runtime, ds in data["devices"].items() for d in ds if d.get("isAvailable") and d["name"].startswith("iPhone")]
+          if not devices:
+              raise SystemExit("No available iPhone simulator")
+          runtime, device = devices[(int(os.environ["PHONE"]) - 1) % len(devices)]
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("SIM_UDID=" + device["udid"] + "\n")
+          with open("evidence/device.json", "w") as f:
+              json.dump({"slot": os.environ["PHONE"], "runtime": runtime, "device": device}, f, indent=2)
+          PY
+      - name: Probar paquetes en Safari
+        env:
+          QA_ACCOUNTS: ${{ secrets.QA_ACCOUNTS }}
+          QA_PLATFORM: iphone
+          PHONE: ${{ matrix.phone }}
+        run: |
+          xcrun simctl boot "$SIM_UDID"
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          appium --address 127.0.0.1 --port 4723 --log-level error > /tmp/appium-qa.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4723/status > /dev/null; then break; fi
+            sleep 2
+          done
+          node scripts/mobile-packages-qa.mjs
+      - name: Guardar evidencia iPhone
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone-${{ matrix.phone }}
+          path: evidence/
+          retention-days: 3
+      - name: Apagar simulador
+        if: always()
+        run: |
+          if [ -n "$SIM_UDID" ]; then xcrun simctl shutdown "$SIM_UDID" || true; fi
