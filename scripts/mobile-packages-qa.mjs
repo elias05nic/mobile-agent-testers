@@ -1,72 +1,45 @@
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
-const base='https://tuanichat.com', platform=process.env.QA_PLATFORM, out='evidence';
+const base='https://tuanichat.com',p=process.env.QA_PLATFORM,out='evidence',results=[];
 fs.mkdirSync(out,{recursive:true});
-const results=[],accounts=JSON.parse(process.env.QA_ACCOUNTS||'[]');
-let browser,context,page,session;
-async function wd(method,path,body){
- const r=await fetch('http://127.0.0.1:4723'+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
- const j=await r.json();if(!r.ok||j.value?.error)throw Error('Safari automation failed: '+path.split('/').pop());return j.value;
-}
-async function evaluate(script,arg=null){
- if(platform==='android')return page.evaluate(new Function('arg',script),arg);
- return wd('POST','/session/'+session+'/execute/sync',{script:'var arg=arguments[0];'+script,args:[arg]});
-}
-async function navigate(url){
- if(platform==='android')await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});
- else await wd('POST','/session/'+session+'/url',{url});
-}
+let ctx,page,device,sid;
+async function wd(method,path,body){const r=await fetch('http://127.0.0.1:4723'+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const j=await r.json();if(!r.ok||j.value?.error)throw Error('Safari command failed: '+path.split('/').pop());return j.value;}
+async function js(script,arg=null){if(p==='android')return page.evaluate(new Function('arg',script),arg);return wd('POST','/session/'+sid+'/execute/sync',{script:'var arg=arguments[0];'+script,args:[arg]});}
+async function go(url){if(p==='android')await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});else await wd('POST','/session/'+sid+'/url',{url});}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-function check(ok,name){results.push({name,pass:Boolean(ok)});console.log((ok?'PASS ':'FAIL ')+name);if(!ok)throw Error(name);}
-async function snap(name){
- if(platform==='android')await page.screenshot({path:out+'/'+name+'.png'});
- else fs.writeFileSync(out+'/'+name+'.png',Buffer.from(await wd('GET','/session/'+session+'/screenshot'),'base64'));
-}
-async function api(path,token){
- const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token}});let data;try{data=await r.json();}catch{data=null;}return {status:r.status,data};
-}
+function check(ok,name){results.push({name,pass:!!ok});console.log((ok?'PASS ':'FAIL ')+name);if(!ok)throw Error(name);}
+async function snap(name){if(p==='android')await page.screenshot({path:out+'/'+name+'.png'});else fs.writeFileSync(out+'/'+name+'.png',Buffer.from(await wd('GET','/session/'+sid+'/screenshot'),'base64'));}
+async function api(path,token){const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token}});let data;try{data=await r.json();}catch{}return {status:r.status,data};}
 try{
- if(accounts.length!==3)throw Error('Configure the three authorized QA accounts in QA_ACCOUNTS');
- if(platform==='android'){
-  const {chromium}=await import('playwright');
-  execFileSync('adb',['forward','tcp:9222','localabstract:chrome_devtools_remote']);
-  browser=await chromium.connectOverCDP('http://127.0.0.1:9222',{timeout:60000});context=browser.contexts()[0];page=context.pages()[0]||await context.newPage();
+ const accounts=JSON.parse(process.env.QA_ACCOUNTS||'[]');check(accounts.length===3,'Tres cuentas QA configuradas');
+ if(p==='android'){
+  const {_android}=await import('playwright');
+  execFileSync('adb',['shell','am','set-debug-app','--persistent','com.android.chrome']);
+  [device]=await _android.devices({omitDriverInstall:true});if(!device)throw Error('Android unavailable');
+  ctx=await device.launchBrowser({args:['--no-first-run','--disable-fre']});page=await ctx.newPage();
  }else{
-  const v=await wd('POST','/session',{capabilities:{alwaysMatch:{platformName:'iOS',browserName:'Safari','appium:automationName':'XCUITest','appium:udid':process.env.SIM_UDID,'appium:safariInitialUrl':base,'appium:newCommandTimeout':180}}});
-  session=v.sessionId;if(!session)throw Error('Safari session was not created');
+  const v=await wd('POST','/session',{capabilities:{alwaysMatch:{platformName:'iOS',browserName:'Safari','appium:automationName':'XCUITest','appium:udid':process.env.SIM_UDID,'appium:safariInitialUrl':base,'appium:newCommandTimeout':180}}});sid=v.sessionId;if(!sid)throw Error('Safari session unavailable');
  }
- for(const account of accounts){
-  const r=await fetch(base+'/apituanichat/login',{method:'POST',body:new URLSearchParams({email:account.email,password:account.password})});const login=await r.json();
-  check(r.ok&&!!login.token&&!!login.user_id,account.persona+': autenticacion QA');
-  const storage={token:login.token,userId:String(login.user_id),userEmail:account.email,rol:login.rol,userData:JSON.stringify({...login,id:login.user_id})};
-  await navigate(base+'/?page=login');
-  await evaluate('localStorage.clear();for(const [k,v] of Object.entries(arg))localStorage.setItem(k,v);',storage);
-  await navigate(base+'/?page='+(account.persona==='conductor'?'ride':'compras'));
-  await wait(5000);
-  await evaluate("for(const b of document.querySelectorAll('button'))if(b.textContent.trim()==='Ya la tengo instalada')b.click();");
-  await wait(1500);
-  const body=await evaluate("const docs=[document];for(const f of document.querySelectorAll('iframe')){try{if(f.contentDocument)docs.push(f.contentDocument);}catch{}}return docs.map(d=>d.body?.innerText||'').join(' ');");
-  check(body.length>80,account.persona+': interfaz movil cargada');
-  check(await evaluate("return localStorage.getItem('userId')===arg;",String(login.user_id)),account.persona+': sesion conservada');
-  if(account.persona==='conductor'){
-   check(/Paquetes|Viajes|Conductor|servicio/i.test(body),'conductor: seccion de viajes disponible');
-   const offers=await api('/v5-api/packages/offers',login.token);
-   check(offers.status===200&&Array.isArray(offers.data?.offers),'conductor: receptor de ofertas responde');
-   check((offers.data?.offers||[]).every(o=>!o.expires_at||Number(o.expires_at)>Date.now()/1000),'conductor: ofertas devueltas vigentes');
+ for(const a of accounts){
+  const r=await fetch(base+'/apituanichat/login',{method:'POST',body:new URLSearchParams({email:a.email,password:a.password})});const login=await r.json();
+  check(r.ok&&!!login.token&&!!login.user_id,a.persona+': autenticacion QA');
+  await go(base+'/?page=login');
+  await js('localStorage.clear();for(const [k,v] of Object.entries(arg))localStorage.setItem(k,v);',{token:login.token,userId:String(login.user_id),userEmail:a.email,rol:login.rol,userData:JSON.stringify({...login,id:login.user_id})});
+  await go(base+'/?page='+(a.persona==='conductor'?'ride':'compras'));await wait(6000);
+  await js("for(const b of document.querySelectorAll('button'))if(b.textContent.trim()==='Ya la tengo instalada')b.click();");await wait(1500);
+  const body=await js("const ds=[document];for(const f of document.querySelectorAll('iframe')){try{if(f.contentDocument)ds.push(f.contentDocument);}catch{}}return ds.map(d=>d.body?.innerText||'').join(' ');");
+  check(body.length>80,a.persona+': interfaz cargada');check(await js("return localStorage.getItem('userId')===arg;",String(login.user_id)),a.persona+': sesion conservada');
+  if(a.persona==='conductor'){
+   check(/Paquetes|Viajes|Conductor|servicio/i.test(body),'Conductor: viajes disponible');
+   const offers=await api('/v5-api/packages/offers',login.token);check(offers.status===200&&Array.isArray(offers.data?.offers),'Conductor: receptor de ofertas responde');
+   check((offers.data?.offers||[]).every(o=>!o.expires_at||Number(o.expires_at)>Date.now()/1000),'Conductor: ofertas vigentes');
   }else{
-   check(/Mis compras|Mi tienda|compras|Pedidos/i.test(body),account.persona+': compras disponible');
-   const orders=await api(account.persona==='malik'?'/apituanichat/shop/orders/my-purchases':'/apituanichat/shop/orders/pending-shipments',login.token);
-   check(orders.status===200,account.persona+': consulta de pedidos autorizada');
-   const denied=await api('/v5-api/packages/offers',login.token);
-   check([401,403].includes(denied.status),account.persona+': receptor de conductor restringido');
+   check(/Mis compras|Mi tienda|compras|Pedidos/i.test(body),a.persona+': compras disponible');
+   const orders=await api(a.persona==='malik'?'/apituanichat/shop/orders/my-purchases':'/apituanichat/shop/orders/pending-shipments',login.token);check(orders.status===200,a.persona+': consulta de pedidos');
+   const denied=await api('/v5-api/packages/offers',login.token);check([401,403].includes(denied.status),a.persona+': acceso conductor restringido');
   }
-  await snap(account.persona);
+  await snap(a.persona);
  }
- fs.writeFileSync(out+'/scope.txt','Navegadores de emulador/simulador y cuentas QA autorizadas. Consultas de solo lectura. No crea pedidos ni acepta entregas. No verifica recepcion push con app cerrada.');
-}catch(e){
- console.error('QA FAILED: '+e.message);results.push({name:'suite',pass:false,error:e.message});try{if(page||session)await snap('failure');}catch{}process.exitCode=1;
-}finally{
- fs.writeFileSync(out+'/results.json',JSON.stringify({platform,slot:process.env.PHONE,tests:results},null,2));
- if(session)try{await wd('DELETE','/session/'+session);}catch{}
- if(browser)await browser.close();
-}
+ fs.writeFileSync(out+'/scope.txt','Cuentas QA y navegadores de emulador/simulador. Solo lectura. No crea pedidos ni acepta entregas. No verifica push con app cerrada.');
+}catch(e){console.error('QA FAILED: '+e.message);results.push({name:'suite',pass:false,error:e.message});try{if(page||sid)await snap('failure');}catch{}process.exitCode=1;
+}finally{fs.writeFileSync(out+'/results.json',JSON.stringify({platform:p,slot:process.env.PHONE,tests:results},null,2));if(sid)try{await wd('DELETE','/session/'+sid);}catch{}if(ctx)await ctx.close();if(device)await device.close();}
