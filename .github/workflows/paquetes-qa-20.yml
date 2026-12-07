@@ -113,10 +113,15 @@ jobs:
           xcrun simctl openurl "$SIM_UDID" https://tuanichat.com/
           xcrun simctl io "$SIM_UDID" screenshot evidence/safari-before-session.png
           appium --address 127.0.0.1 --port 4723 --log-level error > /tmp/appium-qa.log 2>&1 &
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4723/status > /dev/null; then break; fi
+          APPIUM_PID=$!
+          APPIUM_READY=false
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:4723/status > /dev/null 2>&1; then APPIUM_READY=true; break; fi
+            if ! kill -0 "$APPIUM_PID" 2>/dev/null; then break; fi
             sleep 2
           done
+          if [ "$APPIUM_READY" != true ]; then cp /tmp/appium-qa.log evidence/appium-startup.log; cat evidence/appium-startup.log; exit 1; fi
+          echo "Appium ready for QA session"
           node scripts/mobile-packages-qa.mjs
       - name: Guardar evidencia iPhone
         if: always()
