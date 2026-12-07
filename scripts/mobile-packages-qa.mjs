@@ -20,16 +20,20 @@ try{
  }else{
   const v=await wd('POST','/session',{capabilities:{alwaysMatch:{platformName:'iOS',browserName:'Safari','appium:automationName':'XCUITest','appium:udid':process.env.SIM_UDID,'appium:safariInitialUrl':base,'appium:newCommandTimeout':180}}});sid=v.sessionId;if(!sid)throw Error('Safari session unavailable');
  }
- const slot=Number(process.env.PHONE||1);const selected=slot===1?accounts:[accounts[(slot-2+(p==='android'?0:1))%accounts.length]];
+ const slot=Number(process.env.PHONE||1);const selected=process.env.QA_PUSH==='true'?[accounts.find(a=>a.persona==='conductor')]:slot===1?accounts:[accounts[(slot-2+(p==='android'?0:1))%accounts.length]];
  for(const a of selected){
   await go(base+'/?page=login');await wait(3000);
   const response=await js("return fetch('/apituanichat/login',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(arg)}).then(async r=>({status:r.status,data:(r.headers.get('content-type')||'').includes('json')?await r.json():null}));",{email:a.email,password:a.password});const login=response.data||{};
   check(response.status===200&&!!login.token&&!!login.user_id,a.persona+': autenticacion QA HTTP '+response.status);
   await go(base+'/?page=login');
   await js('localStorage.clear();for(const [k,v] of Object.entries(arg))localStorage.setItem(k,v);',{token:login.token,userId:String(login.user_id),userEmail:a.email,rol:login.rol,userData:JSON.stringify({...login,id:login.user_id})});
-  await go(base+'/?page='+(a.persona==='conductor'?'ride':'compras'));await wait(6000);
-  await js("for(const b of document.querySelectorAll('button'))if(b.textContent.trim()==='Ya la tengo instalada')b.click();");await wait(1500);
-  const body=await js("const ds=[document];for(const f of document.querySelectorAll('iframe')){try{if(f.contentDocument)ds.push(f.contentDocument);}catch{}}return ds.map(d=>d.body?.innerText||'').join(' ');");
+  await go(base+'/?page='+(a.persona==='conductor'?'ride':'compras'));
+  let body='';for(let attempt=0;attempt<30;attempt++){
+   await js("for(const b of document.querySelectorAll('button'))if(b.textContent.trim()==='Ya la tengo instalada')b.click();");
+   body=await js("const ds=[document];for(const f of document.querySelectorAll('iframe')){try{if(f.contentDocument)ds.push(f.contentDocument);}catch{}}return ds.map(d=>d.body?.innerText||'').join(' ');");
+   if(body.length>80&&(a.persona==='conductor'?/Paquetes|Viajes|Conductor|servicio/i:/Mis compras|Mi tienda|compras|Pedidos/i).test(body))break;
+   await wait(1000);
+  }
   check(body.length>80,a.persona+': interfaz cargada');check(await js("return localStorage.getItem('userId')===arg;",String(login.user_id)),a.persona+': sesion conservada');
   if(a.persona==='conductor'){
    check(/Paquetes|Viajes|Conductor|servicio/i.test(body),'Conductor: viajes disponible');
