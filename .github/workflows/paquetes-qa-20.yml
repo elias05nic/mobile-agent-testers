@@ -106,7 +106,8 @@ jobs:
           PHONE: ${{ matrix.phone }}
         run: |
           xcrun simctl boot "$SIM_UDID"
-          xcrun simctl bootstatus "$SIM_UDID" -b
+          python3 -c 'import subprocess, os; f=open("evidence/boot.log","w"); subprocess.run(["xcrun","simctl","bootstatus",os.environ["SIM_UDID"],"-b"],stdout=f,stderr=subprocess.STDOUT,timeout=600,check=True)'
+          echo "iOS simulator boot completed"
           open -a Simulator --args -CurrentDeviceUDID "$SIM_UDID"
           xcrun simctl launch "$SIM_UDID" com.apple.mobilesafari
           xcrun simctl openurl "$SIM_UDID" https://tuanichat.com/
