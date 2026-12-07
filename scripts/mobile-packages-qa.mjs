@@ -16,7 +16,7 @@ try{
   const {_android}=await import('playwright');
   execFileSync('adb',['shell','am','set-debug-app','--persistent','com.android.chrome']);
   [device]=await _android.devices({omitDriverInstall:true});if(!device)throw Error('Android unavailable');
-  ctx=await device.launchBrowser({args:['--no-first-run','--disable-fre']});page=await ctx.newPage();
+  ctx=await device.launchBrowser({args:['--no-first-run','--disable-fre']});await wait(2500);page=ctx.pages().find(t=>!t.isClosed());if(!page)page=await ctx.waitForEvent('page',{timeout:10000}).catch(()=>null);if(!page)page=await ctx.newPage();
  }else{
   const v=await wd('POST','/session',{capabilities:{alwaysMatch:{platformName:'iOS',browserName:'Safari','appium:automationName':'XCUITest','appium:udid':process.env.SIM_UDID,'appium:safariInitialUrl':base,'appium:newCommandTimeout':180}}});sid=v.sessionId;if(!sid)throw Error('Safari session unavailable');
  }
