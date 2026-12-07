@@ -1,9 +1,20 @@
 import fs from 'node:fs';
+import {request as httpRequest} from 'node:http';
 import {execFileSync} from 'node:child_process';
 const base='https://tuanichat.com',p=process.env.QA_PLATFORM,out='evidence',results=[];
 fs.mkdirSync(out,{recursive:true});
 let ctx,page,device,sid,browser;
-async function wd(method,path,body){const r=await fetch('http://127.0.0.1:4723'+path,{method,signal:AbortSignal.timeout(path==='/session'?600000:90000),headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const j=await r.json();if(!r.ok||j.value?.error){const detail=path==='/session'?String(j.value?.message||'').slice(0,1000):String(j.value?.error||'');if(path==='/session')fs.writeFileSync(out+'/safari-session-error.json',JSON.stringify({error:j.value?.error,message:detail},null,2));throw Error('Safari command failed: '+path.split('/').pop()+' '+detail);}return j.value;}
+async function wd(method,path,body){
+ const wire=body?JSON.stringify(body):null;
+ const r=await new Promise((resolve,reject)=>{
+  const req=httpRequest('http://127.0.0.1:4723'+path,{method,agent:false,headers:{'Content-Type':'application/json',...(wire?{'Content-Length':Buffer.byteLength(wire)}:{})}},res=>{
+   let text='';res.setEncoding('utf8');res.on('data',c=>text+=c);res.on('error',e=>{clearTimeout(timer);reject(e);});res.on('end',()=>{clearTimeout(timer);resolve({ok:res.statusCode>=200&&res.statusCode<300,text});});
+  });
+  const timer=setTimeout(()=>req.destroy(Object.assign(new Error('Safari request timeout'),{code:'QA_WD_TIMEOUT'})),path==='/session'?600000:90000);
+  req.on('error',e=>{clearTimeout(timer);reject(e);});req.end(wire);
+ });
+ const j=JSON.parse(r.text);if(!r.ok||j.value?.error){const detail=path==='/session'?String(j.value?.message||'').slice(0,1000):String(j.value?.error||'');if(path==='/session')fs.writeFileSync(out+'/safari-session-error.json',JSON.stringify({error:j.value?.error,message:detail},null,2));throw Error('Safari command failed: '+path.split('/').pop()+' '+detail);}return j.value;
+}
 async function js(script,arg=null){if(p==='android')return page.evaluate(new Function('arg',script),arg);return wd('POST','/session/'+sid+'/execute/async',{script:"var done=arguments[arguments.length-1];try{Promise.resolve(new Function('arg',arguments[0])(arguments[1])).then(done,e=>done({qaError:String(e)}));}catch(e){done({qaError:String(e)});}",args:[script,arg]});}
 async function go(url){if(p==='android')await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});else await wd('POST','/session/'+sid+'/url',{url});}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
