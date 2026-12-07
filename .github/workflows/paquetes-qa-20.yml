@@ -10,10 +10,16 @@ on:
         description: Aviso QA Android coordinado desde el servidor
         type: boolean
         default: false
+      platform:
+        description: Plataforma a probar
+        type: choice
+        options: [both, android, iphone]
+        default: both
 permissions:
   contents: read
 jobs:
   android:
+    if: ${{ inputs.platform != 'iphone' }}
     name: Android ${{ matrix.phone }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -55,7 +61,7 @@ jobs:
           path: evidence/
           retention-days: 3
   iphone:
-    if: ${{ !inputs.push }}
+    if: ${{ !inputs.push && inputs.platform != 'android' }}
     name: iPhone ${{ matrix.phone }}
     runs-on: macos-26
     timeout-minutes: 35
