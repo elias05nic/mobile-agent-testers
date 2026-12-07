@@ -15,6 +15,11 @@ on:
         type: choice
         options: [both, android, iphone]
         default: both
+      phone:
+        description: Dispositivo individual si no se ejecutan los veinte
+        type: choice
+        options: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+        default: '1'
 permissions:
   contents: read
 jobs:
@@ -27,7 +32,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        phone: ${{ fromJSON(inputs.full && '[1,2,3,4,5,6,7,8,9,10]' || '[1]') }}
+        phone: ${{ fromJSON(inputs.full && '[1,2,3,4,5,6,7,8,9,10]' || format('[{0}]', inputs.phone || '1')) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,7 +74,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        phone: ${{ fromJSON(inputs.full && '[1,2,3,4,5,6,7,8,9,10]' || '[1]') }}
+        phone: ${{ fromJSON(inputs.full && '[1,2,3,4,5,6,7,8,9,10]' || format('[{0}]', inputs.phone || '1')) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -134,7 +139,14 @@ jobs:
           python3 -c 'import subprocess, os; subprocess.run(["xcrun","simctl","boot",os.environ["SIM_UDID"]],timeout=120)'
           python3 -c 'import subprocess, os; f=open("evidence/boot.log","w"); subprocess.run(["xcrun","simctl","bootstatus",os.environ["SIM_UDID"],"-b"],stdout=f,stderr=subprocess.STDOUT,timeout=600,check=True)'
           echo "iOS simulator boot completed"
-          if ! curl --connect-timeout 1 --max-time 5 -fsS http://127.0.0.1:4723/status > /dev/null; then cp /tmp/appium-qa.log evidence/appium-startup.log; cat evidence/appium-startup.log; exit 1; fi
+          QA_APPIUM_READY=false
+          QA_APPIUM_DEADLINE=$((SECONDS + 180))
+          while [ "$SECONDS" -lt "$QA_APPIUM_DEADLINE" ]; do
+            if curl --noproxy '*' --connect-timeout 3 --max-time 10 -fsS http://127.0.0.1:4723/status > /dev/null 2>&1; then QA_APPIUM_READY=true; break; fi
+            if ! kill -0 "$QA_APPIUM_PID" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          if [ "$QA_APPIUM_READY" != true ]; then cp /tmp/appium-qa.log evidence/appium-startup.log; cat evidence/appium-startup.log; exit 1; fi
           node scripts/mobile-packages-qa.mjs
       - name: Guardar evidencia iPhone
         if: always()
