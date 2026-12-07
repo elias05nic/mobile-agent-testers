@@ -20,7 +20,8 @@ try{
  }else{
   const v=await wd('POST','/session',{capabilities:{alwaysMatch:{platformName:'iOS',browserName:'Safari','appium:automationName':'XCUITest','appium:udid':process.env.SIM_UDID,'appium:safariInitialUrl':base,'appium:newCommandTimeout':180}}});sid=v.sessionId;if(!sid)throw Error('Safari session unavailable');
  }
- for(const a of accounts){
+ const slot=Number(process.env.PHONE||1);const selected=slot===1?accounts:[accounts[(slot-2+(p==='android'?0:1))%accounts.length]];
+ for(const a of selected){
   await go(base+'/?page=login');await wait(3000);
   const response=await js("return fetch('/apituanichat/login',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(arg)}).then(async r=>({status:r.status,data:(r.headers.get('content-type')||'').includes('json')?await r.json():null}));",{email:a.email,password:a.password});const login=response.data||{};
   check(response.status===200&&!!login.token&&!!login.user_id,a.persona+': autenticacion QA HTTP '+response.status);
