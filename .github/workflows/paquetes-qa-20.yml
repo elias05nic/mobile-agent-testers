@@ -113,7 +113,7 @@ jobs:
           xcrun simctl boot "$SIM_UDID"
           python3 -c 'import subprocess, os; f=open("evidence/boot.log","w"); subprocess.run(["xcrun","simctl","bootstatus",os.environ["SIM_UDID"],"-b"],stdout=f,stderr=subprocess.STDOUT,timeout=600,check=True)'
           echo "iOS simulator boot completed"
-          appium --address 127.0.0.1 --port 4723 --log-level error > /tmp/appium-qa.log 2>&1 &
+          appium --address 127.0.0.1 --port 4723 --log-level info > /tmp/appium-qa.log 2>&1 &
           APPIUM_PID=$!
           APPIUM_READY=false
           for i in $(seq 1 90); do
