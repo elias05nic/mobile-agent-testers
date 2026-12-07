@@ -1,0 +1,96 @@
+name: 20 telefonos sin IA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mobile-20
+  cancel-in-progress: false
+jobs:
+  android:
+    name: Android ${{ matrix.phone }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        phone: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Arrancar Android 14 y abrir Tuanichat
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            mkdir -p evidence
+            adb shell getprop ro.build.version.release > evidence/version.txt
+            adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
+            adb shell am start -W -a android.intent.action.VIEW -d https://tuanichat.com/ > evidence/open-site.txt
+            sleep 20
+            adb exec-out screencap -p > evidence/screen.png
+            adb shell uiautomator dump /sdcard/window.xml
+            adb pull /sdcard/window.xml evidence/window.xml
+      - name: Guardar evidencia Android
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.phone }}
+          path: evidence/
+          retention-days: 3
+  iphone:
+    name: iPhone ${{ matrix.phone }}
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        phone: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - name: Elegir iPhone disponible
+        env:
+          PHONE: ${{ matrix.phone }}
+        run: |
+          mkdir -p evidence
+          xcrun simctl list devices available -j > evidence/devices.json
+          python3 - <<'PY'
+          import json, os
+          data = json.load(open("evidence/devices.json"))
+          devices = [(runtime, d) for runtime, ds in data["devices"].items() for d in ds if d.get("isAvailable") and d["name"].startswith("iPhone")]
+          if not devices:
+              raise SystemExit("No available iPhone simulator")
+          runtime, device = devices[(int(os.environ["PHONE"]) - 1) % len(devices)]
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("SIM_UDID=" + device["udid"] + "\n")
+          with open("evidence/device.json", "w") as f:
+              json.dump({"slot": os.environ["PHONE"], "runtime": runtime, "device": device}, f, indent=2)
+          PY
+      - name: Arrancar iPhone y abrir Tuanichat
+        run: |
+          xcrun simctl boot "$SIM_UDID"
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          xcrun simctl status_bar "$SIM_UDID" override --time 9:41 --batteryState charged --batteryLevel 100
+          xcrun simctl openurl "$SIM_UDID" https://tuanichat.com/
+          sleep 25
+          xcrun simctl io "$SIM_UDID" screenshot evidence/screen.png
+          xcrun simctl list devices booted > evidence/booted.txt
+      - name: Guardar evidencia iPhone
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone-${{ matrix.phone }}
+          path: evidence/
+          retention-days: 3
+      - name: Apagar simulador
+        if: always()
+        run: |
+          if [ -n "$SIM_UDID" ]; then xcrun simctl shutdown "$SIM_UDID" || true; fi
