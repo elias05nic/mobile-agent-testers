@@ -28,8 +28,9 @@ try{
   }else{ctx=await device.launchBrowser({args:['--no-first-run','--disable-fre']});}
   await wait(2500);page=ctx.pages().find(t=>!t.isClosed());if(!page)page=await ctx.waitForEvent('page',{timeout:10000}).catch(()=>null);if(!page)page=await ctx.newPage();
  }else{
+  const selected=JSON.parse(fs.readFileSync(out+'/device.json','utf8'));
   console.log('Starting iPhone XCUITest session (maximum 300 seconds)');
-  const v=await wd('POST','/session',{capabilities:{alwaysMatch:{platformName:'iOS',browserName:'Safari','appium:automationName':'XCUITest','appium:udid':process.env.SIM_UDID,'appium:deviceName':'iPhone','appium:wdaLaunchTimeout':180000,'appium:webviewConnectTimeout':90000,'appium:autoAcceptAlerts':true,'appium:newCommandTimeout':180}}});sid=v.sessionId;if(!sid)throw Error('Safari session unavailable');
+  const v=await wd('POST','/session',{capabilities:{alwaysMatch:{platformName:'iOS',browserName:'Safari','appium:automationName':'XCUITest','appium:deviceName':selected.device.name,'appium:platformVersion':selected.runtime.split('iOS-')[1].replaceAll('-','.'),'appium:wdaLaunchTimeout':180000,'appium:webviewConnectTimeout':90000,'appium:autoAcceptAlerts':true,'appium:newCommandTimeout':180}}});sid=v.sessionId;if(!sid)throw Error('Safari session unavailable');
  }
  const slot=Number(process.env.PHONE||1);const selected=process.env.QA_PUSH==='true'?[accounts.find(a=>a.persona==='conductor')]:slot===1?accounts:[accounts[(slot-2+(p==='android'?0:1))%accounts.length]];
  for(const a of selected){
