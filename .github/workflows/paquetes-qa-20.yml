@@ -78,7 +78,7 @@ jobs:
       - name: Instalar automatizacion Safari
         run: |
           npm install -g appium@3
-          appium driver install safari@5.0.11
+          appium driver install xcuitest@12.22.8
           sudo /usr/bin/safaridriver --enable
       - name: Elegir iPhone disponible
         env:
