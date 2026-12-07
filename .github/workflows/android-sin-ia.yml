@@ -1,0 +1,41 @@
+name: Android sin IA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Iniciar Android 14
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            mkdir -p evidence
+            adb shell getprop ro.build.version.release > evidence/android-version.txt
+            adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
+            adb shell am start -W -a android.intent.action.VIEW -d https://tuanichat.com/ > evidence/open-site.txt
+            sleep 20
+            adb exec-out screencap -p > evidence/tuanichat-android.png
+            adb shell uiautomator dump /sdcard/window.xml
+            adb pull /sdcard/window.xml evidence/window.xml
+            echo "Android iniciado y sitio abierto. Sin iniciar sesion ni comprobar avisos con la app cerrada." > evidence/alcance.txt
+      - name: Guardar evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-evidence
+          path: evidence/
+          retention-days: 3
+          if-no-files-found: warn
