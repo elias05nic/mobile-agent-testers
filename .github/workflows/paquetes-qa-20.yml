@@ -107,6 +107,10 @@ jobs:
         run: |
           xcrun simctl boot "$SIM_UDID"
           xcrun simctl bootstatus "$SIM_UDID" -b
+          open -a Simulator --args -CurrentDeviceUDID "$SIM_UDID"
+          xcrun simctl launch "$SIM_UDID" com.apple.mobilesafari
+          xcrun simctl openurl "$SIM_UDID" https://tuanichat.com/
+          xcrun simctl io "$SIM_UDID" screenshot evidence/safari-before-session.png
           appium --address 127.0.0.1 --port 4723 --log-level error > /tmp/appium-qa.log 2>&1 &
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:4723/status > /dev/null; then break; fi
