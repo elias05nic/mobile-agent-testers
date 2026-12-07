@@ -4,12 +4,12 @@ const base='https://tuanichat.com',p=process.env.QA_PLATFORM,out='evidence',resu
 fs.mkdirSync(out,{recursive:true});
 let ctx,page,device,sid;
 async function wd(method,path,body){const r=await fetch('http://127.0.0.1:4723'+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const j=await r.json();if(!r.ok||j.value?.error)throw Error('Safari command failed: '+path.split('/').pop());return j.value;}
-async function js(script,arg=null){if(p==='android')return page.evaluate(new Function('arg',script),arg);return wd('POST','/session/'+sid+'/execute/sync',{script:'var arg=arguments[0];'+script,args:[arg]});}
+async function js(script,arg=null){if(p==='android')return page.evaluate(new Function('arg',script),arg);return wd('POST','/session/'+sid+'/execute/async',{script:"var done=arguments[arguments.length-1];try{Promise.resolve(new Function('arg',arguments[0])(arguments[1])).then(done,e=>done({qaError:String(e)}));}catch(e){done({qaError:String(e)});}",args:[script,arg]});}
 async function go(url){if(p==='android')await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});else await wd('POST','/session/'+sid+'/url',{url});}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function check(ok,name){results.push({name,pass:!!ok});console.log((ok?'PASS ':'FAIL ')+name);if(!ok)throw Error(name);}
 async function snap(name){if(p==='android')await page.screenshot({path:out+'/'+name+'.png'});else fs.writeFileSync(out+'/'+name+'.png',Buffer.from(await wd('GET','/session/'+sid+'/screenshot'),'base64'));}
-async function api(path,token){const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token}});let data;try{data=await r.json();}catch{}return {status:r.status,data};}
+async function api(path,token){return js("return fetch(arg.path,{headers:{Authorization:'Bearer '+arg.token,Accept:'application/json'}}).then(async r=>({status:r.status,data:(r.headers.get('content-type')||'').includes('json')?await r.json():null}));",{path,token});}
 try{
  const accounts=JSON.parse(process.env.QA_ACCOUNTS||'[]');check(accounts.length===3,'Tres cuentas QA configuradas');
  if(p==='android'){
@@ -21,8 +21,9 @@ try{
   const v=await wd('POST','/session',{capabilities:{alwaysMatch:{platformName:'iOS',browserName:'Safari','appium:automationName':'XCUITest','appium:udid':process.env.SIM_UDID,'appium:safariInitialUrl':base,'appium:newCommandTimeout':180}}});sid=v.sessionId;if(!sid)throw Error('Safari session unavailable');
  }
  for(const a of accounts){
-  const r=await fetch(base+'/apituanichat/login',{method:'POST',body:new URLSearchParams({email:a.email,password:a.password})});const login=await r.json();
-  check(r.ok&&!!login.token&&!!login.user_id,a.persona+': autenticacion QA');
+  await go(base+'/?page=login');await wait(3000);
+  const response=await js("return fetch('/apituanichat/login',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(arg)}).then(async r=>({status:r.status,data:(r.headers.get('content-type')||'').includes('json')?await r.json():null}));",{email:a.email,password:a.password});const login=response.data||{};
+  check(response.status===200&&!!login.token&&!!login.user_id,a.persona+': autenticacion QA HTTP '+response.status);
   await go(base+'/?page=login');
   await js('localStorage.clear();for(const [k,v] of Object.entries(arg))localStorage.setItem(k,v);',{token:login.token,userId:String(login.user_id),userEmail:a.email,rol:login.rol,userData:JSON.stringify({...login,id:login.user_id})});
   await go(base+'/?page='+(a.persona==='conductor'?'ride':'compras'));await wait(6000);
