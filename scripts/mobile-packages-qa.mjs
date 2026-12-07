@@ -46,13 +46,14 @@ try{
   }
   await snap(a.persona);
   if(p==='android'&&a.persona==='conductor'&&process.env.QA_PUSH==='true'){
+   const pushCodes=[],pushResponses=[];page.on('console',m=>{const c=m.text().match(/messaging\/[a-z-]+|AbortError|NotAllowedError|SecurityError|push service not available|ServiceWorker script evaluation failed|Failed to register a ServiceWorker/gi);if(c)pushCodes.push(...c);});page.on('response',r=>{try{const u=new URL(r.url());if(u.pathname.includes('/device-tokens'))pushResponses.push({path:u.pathname,status:r.status()});}catch{}});
    execFileSync('adb',['shell','pm','grant','com.android.chrome','android.permission.POST_NOTIFICATIONS']);
    await ctx.grantPermissions(['notifications'],{origin:base});
    let notice;for(const f of page.frames()){const n=f.locator('aside[aria-label="Paquetes para entregar"]');if(await n.isVisible()){notice=n;break;}}
    check(!!notice,'Conductor: panel de paquetes disponible');
    const toggle=notice.getByRole('button',{name:/^Paquetes/});if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
    await notice.getByRole('button',{name:'Activar avisos de paquetes',exact:true}).click();
-   await notice.getByText('Avisos del dispositivo registrados.',{exact:true}).waitFor({timeout:45000});
+   try{await notice.getByText('Avisos del dispositivo registrados.',{exact:true}).waitFor({timeout:45000});}catch(e){const diag=await notice.evaluate(async()=>({permission:Notification.permission,hasPushToken:!!localStorage.getItem('pushDeviceToken'),secure:isSecureContext,workers:await Promise.all((await navigator.serviceWorker.getRegistrations()).map(async r=>({scope:r.scope,active:r.active?.state,subscribed:!!await r.pushManager.getSubscription()})))}));diag.codes=[...new Set(pushCodes)];diag.responses=pushResponses;fs.writeFileSync(out+'/push-diagnostic.json',JSON.stringify(diag,null,2));console.log('PUSH_DIAGNOSTIC '+JSON.stringify(diag));throw Error('Registro de notificaciones no completado; ver diagnostico');}
    check(true,'Conductor: notificaciones registradas');await snap('push-registered');
    for(const tab of ctx.pages())await tab.close();
    execFileSync('adb',['shell','input','keyevent','3']);
