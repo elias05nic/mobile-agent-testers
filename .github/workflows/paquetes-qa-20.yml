@@ -102,6 +102,9 @@ jobs:
           devices.sort(key=lambda item: tuple(int(n) for n in item[0].split('iOS-')[-1].split('-') if n.isdigit()), reverse=True)
           if not devices:
               raise SystemExit("No available iPhone simulator")
+          if os.environ["PHONE"] == "10":
+              devices = [item for item in devices if item[1]["name"] == "iPhone SE (3rd generation)"]
+              if not devices: raise SystemExit("No available iPhone SE simulator")
           runtime, device = devices[(int(os.environ["PHONE"]) - 1) % len(devices)]
           with open(os.environ["GITHUB_ENV"], "a") as f:
               f.write("SIM_UDID=" + device["udid"] + "\n")
