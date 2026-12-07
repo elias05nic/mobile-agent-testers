@@ -63,7 +63,7 @@ jobs:
   iphone:
     if: ${{ !inputs.push && inputs.platform != 'android' }}
     name: iPhone ${{ matrix.phone }}
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 35
     strategy:
       fail-fast: false
