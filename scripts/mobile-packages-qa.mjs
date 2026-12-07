@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 const base='https://tuanichat.com',p=process.env.QA_PLATFORM,out='evidence',results=[];
 fs.mkdirSync(out,{recursive:true});
 let ctx,page,device,sid;
-async function wd(method,path,body){const r=await fetch('http://127.0.0.1:4723'+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const j=await r.json();if(!r.ok||j.value?.error)throw Error('Safari command failed: '+path.split('/').pop());return j.value;}
+async function wd(method,path,body){const r=await fetch('http://127.0.0.1:4723'+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const j=await r.json();if(!r.ok||j.value?.error){const detail=path==='/session'?String(j.value?.message||'').slice(0,1000):String(j.value?.error||'');if(path==='/session')fs.writeFileSync(out+'/safari-session-error.json',JSON.stringify({error:j.value?.error,message:detail},null,2));throw Error('Safari command failed: '+path.split('/').pop()+' '+detail);}return j.value;}
 async function js(script,arg=null){if(p==='android')return page.evaluate(new Function('arg',script),arg);return wd('POST','/session/'+sid+'/execute/async',{script:"var done=arguments[arguments.length-1];try{Promise.resolve(new Function('arg',arguments[0])(arguments[1])).then(done,e=>done({qaError:String(e)}));}catch(e){done({qaError:String(e)});}",args:[script,arg]});}
 async function go(url){if(p==='android')await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});else await wd('POST','/session/'+sid+'/url',{url});}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
